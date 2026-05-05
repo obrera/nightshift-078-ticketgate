@@ -58,18 +58,41 @@ if (requireMint && !claimed.mint.signature) {
   )
 }
 
-const checkedIn = await request<{ ticket: { id: string; status: string } }>(`/api/checkins/${allocation.ticket.id}`, {
-  method: 'POST',
-})
+const checkedIn = await request<{
+  attributeUpdate: { explorerTxUrl?: string; signature: string } | null
+  ticket: { id: string; status: string }
+}>(`/api/checkins/${allocation.ticket.id}`, { method: 'POST' })
+
+if (requireMint && !checkedIn.attributeUpdate?.signature) {
+  throw new Error('Live check-in did not produce an MPL Core checked_in attribute transaction.')
+}
+
+const metadata = await request<{
+  attributes: Array<{ trait_type: string; value: string }>
+  image: string
+}>(`/api/metadata/tickets/${allocation.ticket.id}`)
+if (metadata.image.endsWith('/api/metadata/ticket.svg')) {
+  throw new Error('Ticket metadata still points at the generic static image.')
+}
+const imageResponse = await fetch(metadata.image)
+if (!imageResponse.ok) throw new Error(`Ticket image failed with ${imageResponse.status}: ${metadata.image}`)
+const image = await imageResponse.text()
+if (!image.includes('CHECKED IN')) throw new Error('Ticket image does not reflect checked-in state.')
 
 console.log(
   JSON.stringify(
     {
       attendeeWallet: attendee.address,
+      attributeUpdateTxSignature: checkedIn.attributeUpdate?.signature ?? null,
+      attributeUpdateTxUrl: checkedIn.attributeUpdate?.explorerTxUrl ?? null,
       baseUrl,
       checkedInStatus: checkedIn.ticket.status,
       claimedStatus: claimed.ticket.status,
       healthMintStatus: health.mint.status,
+      imageReflectsStatus: image.includes('CHECKED IN'),
+      metadataAdmissionStatus: metadata.attributes.find((attribute) => attribute.trait_type === 'Admission Status')
+        ?.value,
+      metadataImage: metadata.image,
       mintedAsset: claimed.mint.assetAddress,
       ticketId: allocation.ticket.id,
       txSignature: claimed.mint.signature,

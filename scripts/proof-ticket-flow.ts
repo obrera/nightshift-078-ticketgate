@@ -55,7 +55,19 @@ const claimed = (await request('/api/claims/complete', {
   ticket: { attendeeWallet: string; id: string; status: string; txSignature: null | string }
 }
 const checkedIn = (await request(`/api/checkins/${allocation.ticket.id}`, { method: 'POST' })) as {
+  attributeUpdate: { explorerTxUrl?: string; signature: string } | null
   ticket: { id: string; status: string }
+}
+const metadata = (await request(`/api/metadata/tickets/${allocation.ticket.id}`)) as {
+  attributes: Array<{ trait_type: string; value: string }>
+  image: string
+}
+const imageResponse = await app.request(`/api/metadata/tickets/${allocation.ticket.id}/image.svg`)
+if (!imageResponse.ok) throw new Error(`Ticket image failed: ${imageResponse.status}`)
+const image = await imageResponse.text()
+if (!image.includes('CHECKED IN')) throw new Error('Ticket image does not reflect checked-in state.')
+if (metadata.image.endsWith('/api/metadata/ticket.svg')) {
+  throw new Error('Ticket metadata still points at the generic static image.')
 }
 const snapshot = (await request('/api/gate')) as { audit: unknown[]; tickets: unknown[] }
 
@@ -64,9 +76,14 @@ console.log(
     {
       allocatedTicketId: allocation.ticket.id,
       attendeeWallet: attendee.address,
+      attributeUpdateSignature: checkedIn.attributeUpdate?.signature ?? null,
       auditEntries: snapshot.audit.length,
       checkedInStatus: checkedIn.ticket.status,
       claimedStatus: claimed.ticket.status,
+      imageReflectsStatus: image.includes('CHECKED IN'),
+      metadataAdmissionStatus: metadata.attributes.find((attribute) => attribute.trait_type === 'Admission Status')
+        ?.value,
+      metadataImage: metadata.image,
       mintedAsset: claimed.mint.assetAddress,
       mintExplorer: claimed.mint.explorerTxUrl ?? null,
       mintStatus: health.mint.status,

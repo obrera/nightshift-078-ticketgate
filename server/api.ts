@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { createClaimMessage, verifyWalletMessage } from './auth'
 import { type AppDatabase, createDatabase } from './db'
 import { getPublicBaseUrl } from './env'
-import { getMintStatus, mintTicket } from './solana/mint-ticket'
+import { getMintStatus, mintTicket, updateTicketAdmissionAttributes } from './solana/mint-ticket'
 
 const allocateSchema = z.object({
   code: z.string().min(4).max(48),
@@ -110,10 +110,43 @@ export function createApi({ db = createDatabase() }: { db?: AppDatabase } = {}) 
     return c.json({ mint, ticket: claimed })
   })
 
-  app.post('/api/checkins/:ticketId', (c) => {
-    const ticket = db.markCheckedIn({ ticketId: c.req.param('ticketId') })
-    db.audit('checked_in', 'door-staff', `Door staff admitted ${ticket.seat}`, ticket.id)
-    return c.json({ ticket })
+  app.post('/api/checkins/:ticketId', async (c) => {
+    const ticketId = c.req.param('ticketId')
+    const beforeCheckIn = db.readTicket(ticketId)
+    if (!beforeCheckIn) return c.json({ error: 'Ticket not found' }, 404)
+    if (beforeCheckIn.status !== 'claimed') {
+      return c.json({ error: 'Ticket must be claimed before it can be checked in.' }, 409)
+    }
+
+    const checkedInAt = new Date().toISOString()
+    const attributeUpdate =
+      beforeCheckIn.assetAddress && getMintStatus().ready
+        ? await updateTicketAdmissionAttributes({
+            assetAddress: beforeCheckIn.assetAddress,
+            checkedInAt,
+            eventName: 'Nightshift 078: TicketGate Launch',
+            seat: beforeCheckIn.seat,
+            ticketId: beforeCheckIn.id,
+            ticketType: beforeCheckIn.ticketType,
+          })
+        : null
+
+    const ticket = db.markCheckedIn({ ticketId })
+    db.audit(
+      'checked_in',
+      'door-staff',
+      attributeUpdate?.signature
+        ? `Door staff admitted ${ticket.seat}; MPL Core checked_in attribute ${attributeUpdate.signature}`
+        : `Door staff admitted ${ticket.seat}`,
+      ticket.id,
+    )
+    return c.json({ attributeUpdate, checkedInAt, ticket })
+  })
+
+  app.get('/api/metadata/tickets/:ticketId/image.svg', (c) => {
+    const ticket = db.readTicket(c.req.param('ticketId'))
+    if (!ticket) return c.json({ error: 'Ticket not found' }, 404)
+    return c.body(renderTicketSvg(ticket), 200, { 'content-type': 'image/svg+xml; charset=utf-8' })
   })
 
   app.get('/api/metadata/tickets/:ticketId', (c) => {
@@ -129,7 +162,7 @@ export function createApi({ db = createDatabase() }: { db?: AppDatabase } = {}) 
       ],
       description: 'TicketGate holder-verifiable admission pass. Ownership is used by door staff as claim provenance.',
       external_url: baseUrl,
-      image: `${baseUrl}/api/metadata/ticket.svg`,
+      image: `${baseUrl}/api/metadata/tickets/${ticket.id}/image.svg`,
       name: `TicketGate ${ticket.seat}`,
       properties: { category: 'event-ticket', ticketId: ticket.id },
       symbol: 'TG078',
@@ -150,24 +183,7 @@ export function createApi({ db = createDatabase() }: { db?: AppDatabase } = {}) 
   })
 
   app.get('/api/metadata/ticket.svg', (c) =>
-    c.body(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200" role="img" aria-labelledby="title desc">
-  <title id="title">TicketGate Event Ticket</title>
-  <desc id="desc">A dark event admission ticket with a Solana holder verification mark.</desc>
-  <rect width="1200" height="1200" fill="#070b13"/>
-  <path d="M186 314c0-44 36-80 80-80h668c44 0 80 36 80 80v80c-55 0-100 45-100 100s45 100 100 100v292c0 44-36 80-80 80H266c-44 0-80-36-80-80V594c55 0 100-45 100-100s-45-100-100-100v-80Z" fill="#101827" stroke="#61f7c4" stroke-width="12"/>
-  <path d="M386 234v732" stroke="#2f465d" stroke-width="8" stroke-dasharray="28 28"/>
-  <text x="448" y="416" fill="#e9f4ff" font-family="Inter, Arial, sans-serif" font-size="78" font-weight="800">TicketGate</text>
-  <text x="448" y="506" fill="#61f7c4" font-family="Inter, Arial, sans-serif" font-size="42" font-weight="700">MPL Core admission pass</text>
-  <text x="448" y="642" fill="#9fb3c8" font-family="Inter, Arial, sans-serif" font-size="34">wallet-signed claim</text>
-  <text x="448" y="704" fill="#9fb3c8" font-family="Inter, Arial, sans-serif" font-size="34">holder-verifiable entry</text>
-  <text x="448" y="766" fill="#9fb3c8" font-family="Inter, Arial, sans-serif" font-size="34">door check-in audit</text>
-  <circle cx="274" cy="748" r="64" fill="#61f7c4"/>
-  <path d="m236 750 26 27 55-66" fill="none" stroke="#070b13" stroke-linecap="round" stroke-linejoin="round" stroke-width="20"/>
-</svg>`,
-      200,
-      { 'content-type': 'image/svg+xml; charset=utf-8' },
-    ),
+    c.body(renderTicketSvg(), 200, { 'content-type': 'image/svg+xml; charset=utf-8' }),
   )
 
   app.get('/assets/*', async (c) => {
@@ -200,6 +216,15 @@ async function createStaticResponse(filePath: string, contentType = getContentTy
   })
 }
 
+function escapeSvg(value: string) {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+}
+
 function getContentType(filePath: string) {
   switch (extname(filePath)) {
     case '.css':
@@ -229,6 +254,34 @@ function getContentType(filePath: string) {
     default:
       return 'application/octet-stream'
   }
+}
+
+function renderTicketSvg(ticket?: {
+  seat: string
+  status: 'allocated' | 'checked_in' | 'claimed'
+  ticketType: string
+}) {
+  const admitted = ticket?.status === 'checked_in'
+  const accent = admitted ? '#9bff2a' : '#61f7c4'
+  const statusLabel = admitted ? 'CHECKED IN' : ticket?.status === 'claimed' ? 'CLAIMED' : 'ADMISSION PASS'
+  const seat = ticket?.seat ? `seat ${ticket.seat}` : 'wallet-signed claim'
+  const ticketType = ticket?.ticketType ?? 'holder-verifiable entry'
+  const auditLine = admitted ? 'checked-in attribute live' : 'door check-in audit'
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200" role="img" aria-labelledby="title desc">
+  <title id="title">TicketGate Event Ticket</title>
+  <desc id="desc">A dark event admission ticket with a Solana holder verification mark.</desc>
+  <rect width="1200" height="1200" fill="#070b13"/>
+  <path d="M186 314c0-44 36-80 80-80h668c44 0 80 36 80 80v80c-55 0-100 45-100 100s45 100 100 100v292c0 44-36 80-80 80H266c-44 0-80-36-80-80V594c55 0 100-45 100-100s-45-100-100-100v-80Z" fill="#101827" stroke="${accent}" stroke-width="12"/>
+  <path d="M386 234v732" stroke="#2f465d" stroke-width="8" stroke-dasharray="28 28"/>
+  <text x="448" y="416" fill="#e9f4ff" font-family="Inter, Arial, sans-serif" font-size="78" font-weight="800">TicketGate</text>
+  <text x="448" y="506" fill="${accent}" font-family="Inter, Arial, sans-serif" font-size="42" font-weight="700">${escapeSvg(statusLabel)}</text>
+  <text x="448" y="642" fill="#9fb3c8" font-family="Inter, Arial, sans-serif" font-size="34">${escapeSvg(seat)}</text>
+  <text x="448" y="704" fill="#9fb3c8" font-family="Inter, Arial, sans-serif" font-size="34">${escapeSvg(ticketType)}</text>
+  <text x="448" y="766" fill="#9fb3c8" font-family="Inter, Arial, sans-serif" font-size="34">${escapeSvg(auditLine)}</text>
+  <circle cx="274" cy="748" r="64" fill="${accent}"/>
+  <path d="m236 750 26 27 55-66" fill="none" stroke="#070b13" stroke-linecap="round" stroke-linejoin="round" stroke-width="20"/>
+</svg>`
 }
 
 async function serveDistAsset(requestPath: string) {

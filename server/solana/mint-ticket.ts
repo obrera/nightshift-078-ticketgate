@@ -1,4 +1,11 @@
-import { fetchMaybeCollectionV1, getCreateV2Instruction } from '@obrera/mpl-core-kit-lib'
+import {
+  basePluginAuthority,
+  fetchMaybeCollectionV1,
+  getAddPluginV1Instruction,
+  getCreateV2Instruction,
+  getUpdatePluginV1Instruction,
+  plugin,
+} from '@obrera/mpl-core-kit-lib'
 import {
   address,
   appendTransactionMessageInstructions,
@@ -75,6 +82,19 @@ export async function mintTicket(args: {
             name: `TicketGate: ${args.seat}`.slice(0, 32),
             owner: address(args.attendeeWallet),
             payer: config.signer,
+            plugins: [
+              {
+                authority: basePluginAuthority('UpdateAuthority'),
+                plugin: createAdmissionAttributesPlugin({
+                  checkedIn: false,
+                  eventName: args.eventName,
+                  seat: args.seat,
+                  status: 'claimed',
+                  ticketId: args.ticketId,
+                  ticketType: args.ticketType,
+                }),
+              },
+            ],
             uri,
           }),
         ],
@@ -95,8 +115,82 @@ export async function mintTicket(args: {
   }
 }
 
+export async function updateTicketAdmissionAttributes(args: {
+  assetAddress: string
+  checkedInAt: string
+  eventName: string
+  seat: string
+  ticketId: string
+  ticketType: string
+}) {
+  assertIsAddress(args.assetAddress)
+  const config = await getMintConfig()
+  const collectionAddress = address(config.collectionAddress)
+  const instructionArgs = {
+    asset: address(args.assetAddress),
+    authority: config.signer,
+    collection: collectionAddress,
+    payer: config.signer,
+    plugin: createAdmissionAttributesPlugin({
+      checkedIn: true,
+      checkedInAt: args.checkedInAt,
+      eventName: args.eventName,
+      seat: args.seat,
+      status: 'checked_in',
+      ticketId: args.ticketId,
+      ticketType: args.ticketType,
+    }),
+  }
+
+  try {
+    return await sendTicketInstruction(getUpdatePluginV1Instruction(instructionArgs), config)
+  } catch (updateError) {
+    try {
+      return await sendTicketInstruction(
+        getAddPluginV1Instruction({
+          ...instructionArgs,
+          initAuthority: basePluginAuthority('UpdateAuthority'),
+        }),
+        config,
+      )
+    } catch (addError) {
+      throw new Error(
+        `Unable to write TicketGate check-in attributes to MPL Core asset. update=${formatError(updateError)} add=${formatError(addError)}`,
+      )
+    }
+  }
+}
+
+function createAdmissionAttributesPlugin(args: {
+  checkedIn: boolean
+  checkedInAt?: string
+  eventName: string
+  seat: string
+  status: 'checked_in' | 'claimed'
+  ticketId: string
+  ticketType: string
+}) {
+  return plugin('Attributes', [
+    {
+      attributeList: [
+        { key: 'admission_status', value: args.status },
+        { key: 'checked_in', value: args.checkedIn ? 'true' : 'false' },
+        { key: 'checked_in_at', value: args.checkedInAt ?? 'pending' },
+        { key: 'event', value: args.eventName },
+        { key: 'seat', value: args.seat },
+        { key: 'ticket_id', value: args.ticketId },
+        { key: 'ticket_type', value: args.ticketType },
+      ],
+    },
+  ])
+}
+
 function explorerUrl(kind: 'address' | 'tx', value: string): string {
   return `https://explorer.solana.com/${kind}/${value}?cluster=devnet`
+}
+
+function formatError(error: unknown) {
+  return error instanceof Error ? error.message : String(error)
 }
 
 async function getMintConfig() {
@@ -132,4 +226,29 @@ function parseSecretKey(raw: string): Uint8Array {
     return Uint8Array.from(normalized.split(',').map((value) => Number(value.trim())))
   }
   throw new Error('TICKETGATE_DEVNET_SIGNER_KEYPAIR must be a keypair path, JSON array, comma list, or base64:value.')
+}
+
+async function sendTicketInstruction(
+  instruction: ReturnType<typeof getAddPluginV1Instruction> | ReturnType<typeof getUpdatePluginV1Instruction>,
+  config: Awaited<ReturnType<typeof getMintConfig>>,
+) {
+  const rpc = createSolanaRpc(devnet(config.rpcUrl))
+  const rpcSubscriptions = createSolanaRpcSubscriptions(devnet(config.wsUrl))
+  const latestBlockhash = (await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send()).value
+  const sendAndConfirmTransaction = sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions })
+  const message = pipe(
+    createTransactionMessage({ version: 0 }),
+    (current) => setTransactionMessageFeePayerSigner(config.signer, current),
+    (current) => setTransactionMessageLifetimeUsingBlockhash(latestBlockhash, current),
+    (current) => appendTransactionMessageInstructions([instruction], current),
+  )
+  const transaction = await signTransactionMessageWithSigners(message)
+  await sendAndConfirmTransaction(transaction as Parameters<typeof sendAndConfirmTransaction>[0], {
+    commitment: 'confirmed',
+  })
+  const signature = getSignatureFromTransaction(transaction as Parameters<typeof getSignatureFromTransaction>[0])
+  return {
+    explorerTxUrl: explorerUrl('tx', signature),
+    signature,
+  }
 }
