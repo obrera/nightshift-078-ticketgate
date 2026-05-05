@@ -8,28 +8,28 @@ export const appRouter = createBrowserRouter(
   [
     {
       children: [
-        { element: <Navigate replace to="/wallet" />, index: true },
+        { element: <Navigate replace to="/gate" />, index: true },
         {
           lazy: () => import('@/about/feature/about-feature'),
           path: 'about',
         },
         {
-          lazy: () => import('@/wallet/feature/wallet-feature'),
-          path: 'wallet',
+          lazy: () => import('@/ticketgate/feature/ticketgate-feature'),
+          path: 'gate',
         },
         {
           lazy: () => import('@/shell/feature/shell-not-found-feature'),
           loader: (): ShellNotFoundProps => ({
             links: [
               {
-                description: 'Learn what this starter includes and how the wallet playground is organized.',
+                description: 'Open the live ticket gate for allocation, claim, and check-in.',
                 title: 'About',
                 to: '/about',
               },
               {
-                description: 'Open the wallet screen if you were looking for connection and signing tools.',
-                title: 'Wallet',
-                to: '/wallet',
+                description: 'Open the live ticket gate for allocation, claim, and check-in.',
+                title: 'Gate',
+                to: '/gate',
               },
             ],
           }),
@@ -39,7 +39,7 @@ export const appRouter = createBrowserRouter(
       element: (
         <ShellFeature
           links={[
-            { label: 'Wallet', to: '/wallet' },
+            { label: 'Gate', to: '/gate' },
             { label: 'About', to: '/about' },
           ]}
         />

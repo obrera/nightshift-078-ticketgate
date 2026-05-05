@@ -1,51 +1,32 @@
-# nightshift-078-ticketgate
+# EventGate
 
-React 19 app with Vite, TypeScript, Tailwind CSS v4, wallet-ui, and Solana Kit.
+Nightshift 078 EventGate is a Solana ticketing demo for organizer allocations, attendee wallet-signed claims, and door check-ins.
 
-## Features
+## What it does
 
-- React 19 with Vite 7
-- Solana wallet playground with Wallet Standard support
-- Solana Devnet, Localnet, and Testnet cluster switching
-- Tailwind CSS v4 and `tw-animate-css`
-- TypeScript with strict checking
-- shadcn/ui primitives powered by Base UI and Lucide icons
-- System-aware light and dark theme support with persisted preference
+- Allocates seeded event tickets from the organizer screen
+- Requires the attendee to sign a receive authorization before minting the pass
+- Mints a devnet MPL Core ticket NFT when minting is configured
+- Lets door staff mark claimed tickets as admitted
+- Keeps the live manifest, audit trail, and mint status in SQLite
 
 ## Development
 
 ```bash
 bun install
 bun run dev
+bun run start
 ```
 
-Open `http://localhost:5173` to view the app.
+Run `bun run dev` for the Vite UI and `bun run start` for the API/static server in a second terminal.
 
-## Commands
+## Verification
 
 ```bash
+bun run proof
 bun run build
-bun run ci
 bun run lint
-bun run lint:fix
-bun run preview
 bun run check-types
 ```
 
-## Adding Components
-
-Use the shadcn CLI to scaffold more UI primitives:
-
-```bash
-bunx --bun shadcn@latest add button
-```
-
-Generated components are written to `src/components/ui`.
-
-## Usage
-
-Import components from the `@/components` alias:
-
-```tsx
-import { Button } from '@/components/ui/button'
-```
+`bun run proof:live` checks the deployed mint endpoint when `TICKETGATE_LIVE_URL` is set.

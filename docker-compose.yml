@@ -1,0 +1,15 @@
+services:
+  ticketgate:
+    build: .
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      TICKETGATE_DB_PATH: /data/ticketgate.sqlite
+      TICKETGATE_PUBLIC_BASE_URL: https://ticketgate078.colmena.dev
+    ports:
+      - "3000:3000"
+    volumes:
+      - ticketgate-data:/data
+
+volumes:
+  ticketgate-data:

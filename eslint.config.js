@@ -26,7 +26,7 @@ export default defineConfig([
     files: ['**/*.{ts,tsx}', '**/*.{js}'],
     languageOptions: {
       ecmaVersion: 2020,
-      globals: globals.browser,
+      globals: { ...globals.browser, ...globals.node, Bun: 'readonly' },
     },
     plugins: {
       'import-x': importX,
