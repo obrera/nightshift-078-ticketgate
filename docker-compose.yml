@@ -1,15 +1,38 @@
 services:
-  ticketgate:
-    build: .
+  ticketgate078:
+    build:
+      context: .
+      dockerfile: Dockerfile
     environment:
       NODE_ENV: production
       PORT: 3000
+      TICKETGATE_COLLECTION_ADDRESS: ${TICKETGATE_COLLECTION_ADDRESS}
       TICKETGATE_DB_PATH: /data/ticketgate.sqlite
+      TICKETGATE_DEVNET_SIGNER_KEYPAIR: ${TICKETGATE_DEVNET_SIGNER_KEYPAIR}
       TICKETGATE_PUBLIC_BASE_URL: https://ticketgate078.colmena.dev
-    ports:
-      - "3000:3000"
+    labels:
+      traefik.docker.network: dokploy-network
+      traefik.enable: "true"
+      traefik.http.routers.ticketgate078-web.entrypoints: web
+      traefik.http.routers.ticketgate078-web.middlewares: redirect-to-https@file
+      traefik.http.routers.ticketgate078-web.rule: Host(`ticketgate078.colmena.dev`)
+      traefik.http.routers.ticketgate078-web.service: ticketgate078-web
+      traefik.http.routers.ticketgate078-websecure.entrypoints: websecure
+      traefik.http.routers.ticketgate078-websecure.rule: Host(`ticketgate078.colmena.dev`)
+      traefik.http.routers.ticketgate078-websecure.service: ticketgate078-websecure
+      traefik.http.routers.ticketgate078-websecure.tls.certresolver: letsencrypt
+      traefik.http.services.ticketgate078-web.loadbalancer.server.port: "3000"
+      traefik.http.services.ticketgate078-websecure.loadbalancer.server.port: "3000"
+    networks:
+      - default
+      - dokploy-network
+    restart: unless-stopped
     volumes:
       - ticketgate-data:/data
+
+networks:
+  dokploy-network:
+    external: true
 
 volumes:
   ticketgate-data:

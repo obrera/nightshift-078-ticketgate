@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "check-types": "tsc -b --noEmit",
     "ci": "bun run --sequential build check-types lint",
+    "create:collection": "bun scripts/create-live-collection.ts",
     "dev": "vite",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
