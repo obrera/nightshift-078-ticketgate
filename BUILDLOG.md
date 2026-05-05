@@ -3,6 +3,9 @@
 - `2026-05-05T00:00:00Z` started Nightshift build 078 from `bun-react-vite-solana-kit`.
 - `2026-05-05T00:18:00Z` added Hono API, SQLite persistence, organizer allocation, wallet-auth claim preparation, door check-in, audit history, and MPL Core server mint path.
 - `2026-05-05T00:28:00Z` documented server-signed devnet MPL Core execution mode: the wallet signs the claim authorization, and the server signs/submits the asset mint to the connected wallet address when mint env is ready.
+- `2026-05-05T08:29:00Z` created the TicketGate-specific devnet MPL Core collection `78QFWqq1kG6tnLnLsbxx6Bu6abLVm5wxRkbsXAyyJt1L`.
+- `2026-05-05T08:33:00Z` deployed `https://ticketgate078.colmena.dev` and verified `/api/health` reports mint status `ready`.
+- `2026-05-05T08:33:00Z` ran the live claim/check-in proof. It minted ticket asset `FJyLxPbUTgRmuFPP7L1dq2Cyx7a9bTWXApnviEm5BAUX` with tx `2d3a2yyuxLaiKvS4vPWcESwkJFzZvMJBLSUiNUuA2jTaLtuxKkU6idcuSbGairhNBKqE1vQVQK3ZGKUmgobMLeV8`, then checked the ticket in at the door.
 
 ## Metadata
 
@@ -30,4 +33,7 @@
 
 - Local proof command: `bun run proof`
 - Live readiness command: `curl -fsS https://ticketgate078.colmena.dev/api/health`
-- Live mint proof: requires `TICKETGATE_COLLECTION_ADDRESS` and `TICKETGATE_DEVNET_SIGNER_KEYPAIR` on the deployment plus a wallet-signed claim from the UI.
+- Live collection: `78QFWqq1kG6tnLnLsbxx6Bu6abLVm5wxRkbsXAyyJt1L`
+- Live proof ticket: `b40c2d9e-d85c-433d-8d6f-448ffec70a0f`
+- Live proof minted asset: `FJyLxPbUTgRmuFPP7L1dq2Cyx7a9bTWXApnviEm5BAUX`
+- Live proof tx: `2d3a2yyuxLaiKvS4vPWcESwkJFzZvMJBLSUiNUuA2jTaLtuxKkU6idcuSbGairhNBKqE1vQVQK3ZGKUmgobMLeV8`
